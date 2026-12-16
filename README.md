@@ -159,7 +159,14 @@ This project is written in TypeScript and built with [tsdown](https://tsdown.dev
 npm install
 ```
 
-Requires Node.js **24.21.0** (pinned in `.nvmrc`) for building and **22.12+** or **24+** at runtime.
+Requires the Node.js version pinned in `.nvmrc` for building and **22.12+** or **24+** at runtime.
+
+Release tooling is installed separately; use Node.js 26.15.0 or newer:
+
+```bash
+npm ci --prefix release-tools
+npm run release:dry
+```
 
 ### Build
 

@@ -39,10 +39,22 @@ jobs:
             - name: Build
               run: npm run build
 
+            - name: Use Node.js for semantic-release
+              uses: actions/setup-node@v7
+              with:
+                  node-version: '26.15.0'
+                  package-manager-cache: false
+
+            - name: Install release dependencies
+              run: npm ci --prefix release-tools
+
+            - name: Verify release configuration
+              run: npm test --prefix release-tools
+
             - name: Upgrade npm for OIDC trusted publishing
               run: npm install -g npm@latest
 
             - name: Release
               env:
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-              run: npx semantic-release
+              run: npm run release

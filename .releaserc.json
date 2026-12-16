@@ -2,7 +2,7 @@
     "branches": ["main"],
     "plugins": [
         [
-            "@semantic-release/commit-analyzer",
+            "./release-tools/node_modules/@semantic-release/commit-analyzer/index.js",
             {
                 "releaseRules": [
                     { "type": "feat", "release": "minor" },
@@ -15,7 +15,7 @@
             }
         ],
         [
-            "@semantic-release/release-notes-generator",
+            "./release-tools/node_modules/@semantic-release/release-notes-generator/index.js",
             {
                 "preset": "conventionalcommits",
                 "presetConfig": {
@@ -36,11 +36,11 @@
             }
         ],
         [
-            "@semantic-release/npm",
+            "./release-tools/node_modules/@semantic-release/npm/index.js",
             {
                 "npmPublish": true
             }
         ],
-        "@semantic-release/github"
+        "./release-tools/node_modules/@semantic-release/github/index.js"
     ]
 }
