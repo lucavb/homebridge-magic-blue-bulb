@@ -3,23 +3,63 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import process from 'node:process';
 import { URL } from 'node:url';
+// @ts-expect-error -- The upstream plugin does not publish TypeScript declarations.
 import { analyzeCommits } from '@semantic-release/commit-analyzer';
+// @ts-expect-error -- The upstream plugin does not publish TypeScript declarations.
 import { generateNotes } from '@semantic-release/release-notes-generator';
 import ts from 'typescript';
 
 const renovateText = await readFile(new URL('../renovate.json5', import.meta.url), 'utf8');
 const source = ts.createSourceFile('renovate.ts', `const config = (${renovateText});`, ts.ScriptTarget.Latest, true);
-const root = source.statements[0].declarationList.declarations[0].initializer.expression;
-const property = (object, name) => object.properties.find((entry) => entry.name?.getText(source) === name)?.initializer;
-const rules = property(root, 'packageRules').elements;
-const values = (node) => node?.elements.map((entry) => entry.text) ?? [];
+const statement = source.statements[0];
+assert.ok(ts.isVariableStatement(statement));
+const initializer = statement.declarationList.declarations[0].initializer;
+assert.ok(initializer && ts.isParenthesizedExpression(initializer));
+const root = initializer.expression;
+assert.ok(ts.isObjectLiteralExpression(root));
 
-const config = JSON.parse(await readFile(new URL('../.releaserc.json', import.meta.url), 'utf8'));
-const analyzer = config.plugins.find(
+function property(object: ts.ObjectLiteralExpression | undefined, name: string): ts.Expression | undefined {
+    const entry = object?.properties.find(
+        (item): item is ts.PropertyAssignment => ts.isPropertyAssignment(item) && item.name.getText(source) === name,
+    );
+    return entry?.initializer;
+}
+
+function values(node: ts.Expression | undefined): string[] {
+    if (!node) return [];
+    assert.ok(ts.isArrayLiteralExpression(node), 'Expected an array');
+    return node.elements.map((item) => {
+        assert.ok(ts.isStringLiteral(item), 'Expected a string');
+        return item.text;
+    });
+}
+
+function text(node: ts.Expression | undefined): string | undefined {
+    return node && ts.isStringLiteral(node) ? node.text : undefined;
+}
+
+const rulesNode = property(root, 'packageRules');
+assert.ok(rulesNode && ts.isArrayLiteralExpression(rulesNode));
+const rules = rulesNode.elements.map((rule) => {
+    assert.ok(ts.isObjectLiteralExpression(rule));
+    return rule;
+});
+
+interface ReleaseConfig {
+    plugins: (string | [string, Record<string, unknown>])[];
+}
+interface PackageConfig {
+    scripts: Record<string, string>;
+}
+
+const config: ReleaseConfig = JSON.parse(await readFile(new URL('../.releaserc.json', import.meta.url), 'utf8'));
+const analyzerPlugin = config.plugins.find(
     (plugin) => Array.isArray(plugin) && plugin[0] === '@semantic-release/commit-analyzer',
-)[1];
+);
+assert.ok(Array.isArray(analyzerPlugin));
+const analyzer = analyzerPlugin[1];
 
-async function releaseFor(message) {
+async function releaseFor(message: string): Promise<string | null> {
     return analyzeCommits(analyzer, {
         cwd: process.cwd(),
         logger: { log: () => undefined },
@@ -27,12 +67,14 @@ async function releaseFor(message) {
     });
 }
 
-const project = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+const project: PackageConfig = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 
 test('release notes are generated using the configured preset', async () => {
-    const notesConfig = config.plugins.find(
+    const notesPlugin = config.plugins.find(
         (plugin) => Array.isArray(plugin) && plugin[0] === '@semantic-release/release-notes-generator',
-    )[1];
+    );
+    assert.ok(Array.isArray(notesPlugin));
+    const notesConfig = notesPlugin[1];
     const notes = await generateNotes(notesConfig, {
         cwd: process.cwd(),
         logger: { log: () => undefined },
@@ -49,19 +91,20 @@ test('Renovate keeps the changelog preset below version 10', () => {
         values(property(rule, 'matchPackageNames')).includes('conventional-changelog-conventionalcommits'),
     );
     assert.ok(preset);
-    assert.equal(property(preset, 'allowedVersions')?.text, '<10');
+    assert.equal(text(property(preset, 'allowedVersions')), '<10');
 });
 
 test('quality checks run the release policy tests', () => {
     assert.match(project.scripts.cq, /npm run test:release-policy/);
-    assert.equal(project.scripts['test:release-policy'], 'node --test test/release-policy.test.mjs');
+    assert.equal(project.scripts['test:release-policy'], 'node --test test/release-policy.test.mts');
+    assert.match(project.scripts['cq:typecheck'], /tsc --project tsconfig.test.json/);
 });
 
 test('Renovate marks runtime updates as fixes', () => {
     const runtime = rules.find(
         (rule) =>
             values(property(rule, 'matchDepTypes')).includes('dependencies') &&
-            property(rule, 'semanticCommitType')?.text === 'fix',
+            text(property(rule, 'semanticCommitType')) === 'fix',
     );
     assert.ok(runtime);
     assert.ok(values(property(runtime, 'matchDepTypes')).includes('optionalDependencies'));
@@ -71,13 +114,13 @@ test('Renovate marks development updates as chores', () => {
     const development = rules.find(
         (rule) =>
             values(property(rule, 'matchDepTypes')).includes('devDependencies') &&
-            property(rule, 'semanticCommitType')?.text === 'chore',
+            text(property(rule, 'semanticCommitType')) === 'chore',
     );
     assert.ok(development);
 });
 
 test('routine runtime updates are grouped separately from security alerts', () => {
-    const group = rules.find((rule) => property(rule, 'groupName')?.text === 'runtime dependencies');
+    const group = rules.find((rule) => text(property(rule, 'groupName')) === 'runtime dependencies');
     assert.ok(group);
     assert.deepEqual(values(property(group, 'matchDepTypes')), ['dependencies', 'optionalDependencies']);
     assert.deepEqual(values(property(group, 'matchUpdateTypes')), ['minor', 'patch']);
@@ -97,14 +140,23 @@ test('release-age and security rules target the intended updates', () => {
     const security = rules.find(
         (rule) => property(rule, 'addLabels') && values(property(rule, 'addLabels')).includes('security-update'),
     );
-    assert.equal(property(property(root, 'vulnerabilityAlerts'), 'enabled')?.getText(source), 'true');
-    assert.equal(property(patch, 'minimumReleaseAge')?.text, '2 days');
-    assert.equal(property(minor, 'minimumReleaseAge')?.text, '5 days');
-    assert.equal(property(devPatch, 'minimumReleaseAge')?.text, '1 day');
+    const vulnerabilityAlerts = property(root, 'vulnerabilityAlerts');
+    assert.ok(vulnerabilityAlerts && ts.isObjectLiteralExpression(vulnerabilityAlerts));
+    assert.equal(property(vulnerabilityAlerts, 'enabled')?.getText(source), 'true');
+    assert.equal(text(property(patch, 'minimumReleaseAge')), '2 days');
+    assert.equal(text(property(minor, 'minimumReleaseAge')), '5 days');
+    assert.equal(text(property(devPatch, 'minimumReleaseAge')), '1 day');
     assert.deepEqual(values(property(security, 'matchJsonata')), ['isVulnerabilityAlert = true']);
-    assert.equal(property(security, 'minimumReleaseAge')?.text, '0 days');
+    assert.equal(text(property(security, 'minimumReleaseAge')), '0 days');
     assert.deepEqual(values(property(security, 'matchUpdateTypes')), ['patch', 'minor']);
     assert.ok(rules.every((rule) => !property(rule, 'matchCurrentAge')));
+});
+
+test('rejects non-string entries in Renovate rule arrays', () => {
+    const malformed = ts.createSourceFile('malformed.ts', "['patch', true]", ts.ScriptTarget.Latest, true);
+    const statement = malformed.statements[0];
+    assert.ok(ts.isExpressionStatement(statement));
+    assert.throws(() => values(statement.expression), /Expected a string/);
 });
 
 test('runtime dependency fixes trigger a patch release', async () => {
@@ -121,7 +173,7 @@ for (const [message, expected] of [
     ['fix(deps)!: change API', 'major'],
     ['fix(deps): change API\n\nBREAKING CHANGE: remove old API', 'major'],
     ['chore(deps): change API\n\nBREAKING CHANGE: remove old API', 'major'],
-]) {
+] as const) {
     test(`analyze ${message} as ${expected}`, async () => {
         assert.equal(await releaseFor(message), expected);
     });
