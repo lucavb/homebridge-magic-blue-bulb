@@ -8,23 +8,45 @@
     semanticCommits: 'enabled',
     semanticCommitType: 'chore',
     semanticCommitScope: 'deps',
+    vulnerabilityAlerts: {
+        enabled: true,
+    },
     packageRules: [
         {
+            description: 'Release changes to direct runtime dependencies',
+            matchManagers: ['npm'],
+            matchDepTypes: ['dependencies', 'optionalDependencies'],
+            semanticCommitType: 'fix',
+        },
+        {
+            description: 'Group routine runtime updates without delaying security updates',
+            matchManagers: ['npm'],
+            matchDepTypes: ['dependencies', 'optionalDependencies'],
+            matchUpdateTypes: ['minor', 'patch'],
+            matchJsonata: ['isVulnerabilityAlert = true ? false : true'],
+            groupName: 'runtime dependencies',
+        },
+        {
+            matchManagers: ['npm'],
+            matchDepTypes: ['devDependencies'],
+            semanticCommitType: 'chore',
+        },
+        {
             matchUpdateTypes: ['patch'],
-            matchCurrentAge: '2 days',
+            minimumReleaseAge: '2 days',
             automerge: true,
             addLabels: ['automerge:patch'],
         },
         {
             matchUpdateTypes: ['minor'],
-            matchCurrentAge: '5 days',
+            minimumReleaseAge: '5 days',
             automerge: true,
             addLabels: ['automerge:minor'],
         },
         {
             matchDepTypes: ['devDependencies'],
             matchUpdateTypes: ['patch'],
-            matchCurrentAge: '1 day',
+            minimumReleaseAge: '1 day',
             automerge: true,
             addLabels: ['automerge:dev-patch'],
         },
@@ -33,6 +55,11 @@
             automerge: false,
             addLabels: ['manual-review:major'],
             reviewers: ['lucavb'],
+        },
+        // The release-notes generator uses changelog-writer 8; preset 10 needs writer 9.
+        {
+            matchPackageNames: ['conventional-changelog-conventionalcommits'],
+            allowedVersions: '<10',
         },
         // typescript-eslint does not support TS 7 yet (typescript-eslint#10940);
         // drop this rule once its TS 7.1 support ships (typescript-eslint#12803).
@@ -45,10 +72,8 @@
             // keep scoped below major: this rule sits after the major rule,
             // so matching majors here would override automerge: false.
             matchUpdateTypes: ['patch', 'minor'],
-            vulnerabilityAlerts: {
-                enabled: true,
-            },
-            matchCurrentAge: '0 days',
+            matchJsonata: ['isVulnerabilityAlert = true'],
+            minimumReleaseAge: '0 days',
             automerge: true,
             addLabels: ['security-update'],
         },

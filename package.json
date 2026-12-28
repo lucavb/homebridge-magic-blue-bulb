@@ -52,7 +52,7 @@
         "build": "tsdown",
         "build:dev": "tsdown --watch",
         "commitlint": "commitlint --from HEAD~1 --to HEAD --verbose",
-        "cq": "npm run cq:typecheck && npm run cq:lint && npm run cq:format:check && npm run build",
+        "cq": "npm run cq:typecheck && npm run cq:lint && npm run cq:format:check && npm run build && npm run test:release-policy",
         "cq:format": "prettier --write .",
         "cq:format:check": "prettier --check .",
         "cq:lint": "eslint .",
@@ -62,6 +62,7 @@
         "release": "semantic-release",
         "release:dry": "semantic-release --dry-run",
         "test": "node -e \"import('./dist/index.mjs').then(m => { if (typeof m.default !== 'function') throw new Error('ESM default export missing'); console.log('ESM ok'); })\" && node -e \"const m = require('./dist/index.cjs'); if (typeof m !== 'function') throw new Error('CJS default export missing'); console.log('CJS ok');\"",
+        "test:release-policy": "node --test test/release-policy.test.mts",
         "watch": "tsdown --watch"
     },
     "dependencies": {
@@ -79,6 +80,7 @@
         "@semantic-release/npm": "13.2.0",
         "@semantic-release/release-notes-generator": "14.1.1",
         "@types/node": "24.19.5",
+        "conventional-changelog-conventionalcommits": "9.3.1",
         "eslint": "10.17.0",
         "homebridge": "2.6.0",
         "jiti": "2.7.0",
